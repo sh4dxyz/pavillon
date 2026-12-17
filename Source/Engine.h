@@ -1,0 +1,62 @@
+#pragma once
+#include <juce_dsp/juce_dsp.h>
+#include <atomic>
+
+// Moteur audio PAVILLON :
+//  entrée -> copie doublée (+WIDE) -> Vari-Mu -> saturation harmonique (LOW/MID/HIGH)
+//  -> transient shaper (ROUND) -> soft clipper -> hard clipper -> sortie.
+// Les étages non linéaires tournent en 2x suréchantillonné.
+namespace pavillon
+{
+enum Character { Soft = 0, Tone, Round, Silk };
+enum ToneBand  { Low = 0, Mid, High };
+
+struct Params
+{
+    float amount = 0.0f;      // 0..1 : dosage du signal doublé
+    int   character = Silk;
+    int   tone = Mid;
+    bool  wide = false;
+    bool  autoGain = true;
+    float outputDb = 0.0f;
+};
+
+class Engine
+{
+public:
+    void prepare (double sampleRate, int maxBlock);
+    void reset();
+    void process (juce::AudioBuffer<float>& buffer, const Params& p);
+    int  getLatency() const noexcept { return latency; }
+
+    // lecture UI (thread-safe)
+    std::atomic<float> meterPeak { 0.f }, meterSat { 0.f }, meterGR { 0.f };
+
+private:
+    struct CharCfg { float k, sat, toneAmt, round, attackMs, releaseMs; };
+    static CharCfg configFor (int character);
+
+    struct AP1 { float a = 0, z = 0; float tick (float x) { float y = a * x + z; z = x - a * y; return y; } };
+    struct OnePole { float a = 0, z = 0; float lp (float x) { z += a * (x - z); return z; } };
+
+    double sr = 44100.0, osr = 88200.0;
+    int latency = 0;
+    juce::dsp::Oversampling<float> oversampler { 2, 1,
+        juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, true };
+
+    juce::AudioBuffer<float> mixBuf;
+    juce::SmoothedValue<float> gSmooth, outSmooth, compSmooth;
+
+    static constexpr int maxCh = 2;
+    AP1 apL[2][4];      // chaînes déphasage WIDE (par canal)
+    OnePole lpLow[maxCh], lpMidLo[maxCh], lpMidHi[maxCh], lpHigh[maxCh];
+    float dcX[maxCh] {}, dcY[maxCh] {};
+    float dcR = 0.999f;
+
+    // état dynamique (liés stéréo)
+    float env = 0, grDb = 0, preEnv = 0, fast = 0, slow = 0, trGain = 1;
+    float aEnvA = 0, aEnvR = 0, aFast = 0, aSlow = 0, aTr = 0;
+    CharCfg cur { 0.8f, 0.6f, 0.3f, 0.4f, 10.f, 120.f };
+    float curAct = 0, bw[3] {}, wideMix = 0;
+};
+}
