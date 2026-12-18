@@ -18,6 +18,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout PavillonProcessor::createLay
            NormalisableRange<float> (0.f, 1.f, 0.001f), 0.85f));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "space", 1 }, "Wide Space",
            NormalisableRange<float> (0.f, 1.f, 0.001f), 0.6f));
+    // reglages de debug WIDE (panneau WideDebug.h, a retirer avant commercialisation)
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "walgo", 1 }, "Wide Algo",
+           StringArray { "IMAGER (Ozone-like)", "HAAS", "M/S WIDTH", "DECORRELATOR", "DETUNE", "ROOM", "LEGACY" }, 0));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "wboost", 1 }, "Wide Boost",
+           NormalisableRange<float> (0.f, 200.f, 0.1f), 15.f, AudioParameterFloatAttributes().withLabel ("%")));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "wstz", 1 }, "Wide Stereoize",
+           NormalisableRange<float> (0.f, 100.f, 0.1f), 50.f, AudioParameterFloatAttributes().withLabel ("%")));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "wlow", 1 }, "Wide Low Cut",
+           NormalisableRange<float> (20.f, 1000.f, 1.f, 0.4f), 250.f, AudioParameterFloatAttributes().withLabel ("Hz")));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "whaas", 1 }, "Wide Haas",
+           NormalisableRange<float> (0.f, 30.f, 0.1f), 12.f, AudioParameterFloatAttributes().withLabel ("ms")));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "wdet", 1 }, "Wide Detune",
+           NormalisableRange<float> (0.f, 20.f, 0.1f), 7.f, AudioParameterFloatAttributes().withLabel ("cents")));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "output", 1 }, "Output",
            NormalisableRange<float> (-18.f, 12.f, 0.1f), 0.f, AudioParameterFloatAttributes().withLabel ("dB")));
     return l;
@@ -53,6 +66,12 @@ void PavillonProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::MidiB
     p.autoLink  = apvts.getRawParameterValue ("autolink")->load() > 0.5f;
     p.width     = apvts.getRawParameterValue ("width")->load();
     p.space     = apvts.getRawParameterValue ("space")->load();
+    p.wideAlgo  = (int) apvts.getRawParameterValue ("walgo")->load();
+    p.wideBoost = apvts.getRawParameterValue ("wboost")->load() * 0.01f;
+    p.stereoize = apvts.getRawParameterValue ("wstz")->load() * 0.01f;
+    p.lowCutHz  = apvts.getRawParameterValue ("wlow")->load();
+    p.haasMs    = apvts.getRawParameterValue ("whaas")->load();
+    p.detuneCents = apvts.getRawParameterValue ("wdet")->load();
     p.outputDb  = apvts.getRawParameterValue ("output")->load();
     for (int c = getTotalNumInputChannels(); c < getTotalNumOutputChannels(); ++c)
         buf.clear (c, 0, buf.getNumSamples());

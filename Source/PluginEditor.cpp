@@ -190,6 +190,9 @@ PavillonEditor::PavillonEditor (PavillonProcessor& p)
       horn (*p.apvts.getParameter ("amount"), scale, [this] { return ui::mouthXFor (shownAmount); }),
       output (scale), wide (Rectangle<float> (96.f, 631.f, 40.f, 41.f), Rectangle<float> (86.f, 620.f, 170.f, 64.f), scale),
       autoLink (Rectangle<float> (344.f, 631.f, 40.f, 41.f), Rectangle<float> (334.f, 620.f, 220.f, 64.f), scale),
+#if PAVILLON_WIDE_DEBUG
+      wideDbg (p.apvts),
+#endif
       charBtn { LampButton ("SOFT",  { 97.f, 738.f, 116.f, 54.f }, scale, 1), LampButton ("TONE",  { 229.f, 738.f, 116.f, 54.f }, scale, 2),
                 LampButton ("ROUND", { 360.f, 738.f, 116.f, 54.f }, scale, 3), LampButton ("SILK",  { 491.f, 738.f, 116.f, 54.f }, scale, 4) },
       toneBtn { LampButton ("LOW",  { 97.f, 808.f, 144.f, 52.f }, scale, 5), LampButton ("MID",  { 257.f, 808.f, 145.f, 52.f }, scale, 6),
@@ -206,6 +209,10 @@ PavillonEditor::PavillonEditor (PavillonProcessor& p)
     addAndMakeVisible (output);
     wide.setButtonText ("WIDE"); autoLink.setButtonText ("AUTO LINK");
     addAndMakeVisible (wide); addAndMakeVisible (autoLink);
+#if PAVILLON_WIDE_DEBUG
+    addChildComponent (wideDbg);
+    wide.onClick = [this] { wideDbg.setVisible (wide.getToggleState()); resized(); };
+#endif
     for (int i = 0; i < 4; ++i) { charBox.addItem (charBtn[i].getButtonText(), i + 1); charBtn[i].onClick = [this, i] { charBox.setSelectedItemIndex (i); }; addAndMakeVisible (charBtn[i]); }
     for (int i = 0; i < 3; ++i) { toneBox.addItem (toneBtn[i].getButtonText(), i + 1); toneBtn[i].onClick = [this, i] { toneBox.setSelectedItemIndex (i); }; addAndMakeVisible (toneBtn[i]); }
 
@@ -240,6 +247,10 @@ void PavillonEditor::resized()
     bgScaled = Image();
     horn.setBounds (HornArea::designBounds().transformedBy (AffineTransform::scale (scale)).getSmallestIntegerContainer());
     output.setBounds (KnobSlider::designBounds().transformedBy (AffineTransform::scale (scale)).getSmallestIntegerContainer());
+#if PAVILLON_WIDE_DEBUG
+    wideDbg.setBounds (getLocalBounds().removeFromRight (juce::jmin (330, getWidth() / 2)).removeFromTop (juce::jmin (getHeight() - 8, 270)).reduced (4));
+    wideDbg.toFront (false);
+#endif
     wide.setBounds (wide.boundsFor (scale)); autoLink.setBounds (autoLink.boundsFor (scale));
     for (auto& b : charBtn) b.setBounds (b.boundsFor (scale));
     for (auto& b : toneBtn) b.setBounds (b.boundsFor (scale));

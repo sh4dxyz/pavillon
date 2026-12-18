@@ -52,13 +52,13 @@ void Engine::prepare (double sampleRate, int maxBlock)
     latency = (int) std::round (oversampler.getLatencyInSamples());
     mixBuf.setSize (3, maxBlock);
 
-    dHp.a = dHp2.a = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 250.0f / (float) sr);
+    dHp.a = dHp2.a = sHp.a = sHp2.a = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 250.0f / (float) sr);
     {
         const float fa[nAp] = { 230.f, 540.f, 1150.f, 2500.f, 5200.f, 9800.f }, fb[nAp] = { 310.f, 720.f, 1600.f, 3400.f, 7000.f, 12500.f };
         auto coef = [this] (float f) { const float t = std::tan (juce::MathConstants<float>::pi * juce::jmin (f, 0.45f * (float) sr) / (float) sr);
                                         return (1.0f - t) / (1.0f + t); };
         for (int i = 0; i < nAp; ++i) { apA[i].a = coef (fa[i]); apB[i].a = coef (fb[i]); }
-        mdLen = (int) (0.004 * sr) + 4; mdBuf.assign ((size_t) mdLen, 0.0f); mdPos = 0;
+        mdLen = (int) (0.040 * sr) + 4; mdBuf.assign ((size_t) mdLen, 0.0f); mdPos = 0;
         mdA = juce::jmax (1, (int) (0.0006 * sr)); mdB = juce::jmax (2, (int) (0.0013 * sr));   // 0,6 ms / 1,3 ms
     }
     psW = juce::jmax (16, (int) (0.050 * sr));                      // fenêtre de 50 ms (2 têtes, fondu sin²/cos²)
@@ -84,7 +84,7 @@ void Engine::prepare (double sampleRate, int maxBlock)
 void Engine::reset()
 {
     oversampler.reset();
-    dHp.z = dHp2.z = 0; std::fill (psBuf.begin(), psBuf.end(), 0.0f); psPos = 0; room.reset();
+    dHp.z = dHp2.z = sHp.z = sHp2.z = 0; std::fill (psBuf.begin(), psBuf.end(), 0.0f); psPos = 0; room.reset();
     for (auto& x : apA) x.z = 0; for (auto& x : apB) x.z = 0; std::fill (mdBuf.begin(), mdBuf.end(), 0.0f); mdPos = 0;
     for (int c = 0; c < maxCh; ++c)
     { lpLow[c].z = lpMidLo[c].z = lpMidHi[c].z = lpHigh[c].z = hLp[c].z = 0; dcX[c] = dcY[c] = 0; }
@@ -125,12 +125,18 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const Params& p)
     gSmooth.setTargetValue (gT);
     const float kD = 1.1f * p.width;                                   // A. niveau du side détuné
     const float kF = 1.0f * p.width;                                   // B. niveau du side diffusé
-    const float cents = 5.0f + 4.0f * p.width;                         // A. +/- 5 .. 9 cents
+    const bool legacy = p.wideAlgo == WLegacy;
+    const float cents = legacy ? 5.0f + 4.0f * p.width : p.detuneCents;
     const float spaceG = 1.6f * p.space;                               // C. early reflections + room
     const float rUp = std::pow (2.0f, cents / 1200.0f), rDn = std::pow (2.0f, -cents / 1200.0f);
     psInc[0] = (1.0f - rUp) / (float) psW; psInc[1] = (1.0f - rDn) / (float) psW;
     // l'overlay spatial ne dépend PAS du gain de doublage g : sinon WIDE serait dilué quand AMOUNT est modéré
-    const float wideAct = std::pow (juce::jmin (1.0f, a * 4.0f), 1.5f);
+    const float wideAct = legacy ? std::pow (juce::jmin (1.0f, a * 4.0f), 1.5f) : 1.0f;
+    {   const float lc = juce::jlimit (20.0f, 1000.0f, p.lowCutHz);
+        const float ac = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * lc / (float) sr);
+        dHp.a = dHp2.a = sHp.a = sHp2.a = ac; }
+    const int haasN = juce::jlimit (1, mdLen - 2, (int) (p.haasMs * 0.001f * (float) sr));
+    const float stz = juce::jlimit (0.f, 1.f, p.stereoize), boost = juce::jlimit (0.f, 2.f, p.wideBoost);
     outSmooth.setTargetValue (juce::Decibels::decibelsToGain (p.autoLink ? autoLinkDb (a) + charTrimDb (p.character, a) : p.outputDb));
     const float actT = juce::jmin (1.0f, a * 3.0f);
     const float wideT = (p.wide && nch > 1) ? 1.0f : 0.0f;
@@ -176,21 +182,36 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const Params& p)
                 const float M = 0.5f * (l + r);
                 const float h1 = M - dHp.lp (M);
                 const float Mh = h1 - dHp2.lp (h1);                             // médiums/aigus du mid (passe-haut 2 pôles)
-                // A. stereo detune (+c / -c)
+                const float gg = 1.0f + g[i];
+                const float S = 0.5f * gg * (l - r);
+                const float s1 = S - sHp.lp (S);
+                const float Sh = s1 - sHp2.lp (s1);                             // side passe-haut : les basses restent stables
                 psBuf[(size_t) psPos] = Mh; psPos = (psPos + 1) % psLen;
-                const float det = 0.5f * (shiftTap (0) - shiftTap (1));
-                // B. diffusion : micro-délais asymétriques puis réseaux allpass différents à gauche et à droite
                 mdBuf[(size_t) mdPos] = Mh;
-                float dl = mdBuf[(size_t) ((mdPos - mdA + mdLen) % mdLen)], dr = mdBuf[(size_t) ((mdPos - mdB + mdLen) % mdLen)];
+                const int al = p.wideAlgo;
+                float side = boost * Sh, rl = 0, rr = 0;                         // width : side*(1+boost) au-dessus de lowCut
+                if (al == WDetune || al == WLegacy)
+                {
+                    const float det = 0.5f * (shiftTap (0) - shiftTap (1));
+                    side += (legacy ? kD : 1.1f * stz) * det;
+                }
+                if (al == WDecorr || al == WLegacy || al == WImager)
+                {
+                    float dl = mdBuf[(size_t) ((mdPos - mdA + mdLen) % mdLen)], dr = mdBuf[(size_t) ((mdPos - mdB + mdLen) % mdLen)];
+                    for (auto& ap : apA) dl = ap.tick (dl);
+                    for (auto& ap : apB) dr = ap.tick (dr);
+                    side += (legacy ? kF : stz) * 0.5f * (dl - dr);
+                }
+                if (al == WHaas) side += stz * mdBuf[(size_t) ((mdPos - haasN + mdLen) % mdLen)];
+                if (al == WRoom || al == WLegacy)
+                {
+                    float xl, xr; room.process (Mh, xl, xr);
+                    const float sg = legacy ? spaceG : 1.6f * stz;
+                    rl = sg * xl; rr = sg * xr;
+                }
                 mdPos = (mdPos + 1) % mdLen;
-                for (auto& ap : apA) dl = ap.tick (dl);
-                for (auto& ap : apB) dr = ap.tick (dr);
-                const float sd = 0.5f * (dl - dr);
-                const float side = kD * det + kF * sd;                          // ajouté +side à gauche, -side à droite
-                // C. early reflections + room courte
-                float rl, rr; room.process (Mh, rl, rr);
                 const float k = wm * wideAct;
-                oL = k * (side + spaceG * rl); oR = k * (-side + spaceG * rr);
+                oL = k * (side + rl); oR = k * (-side + rr);
             }
             if (p.debugCopyOnly) { mL[i] = l + oL; if (nch > 1) mR[i] = r + oR; continue; }
             mL[i] = l + g[i] * l + oL;

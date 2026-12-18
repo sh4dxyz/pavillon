@@ -1,6 +1,7 @@
 #pragma once
 #include "PluginProcessor.h"
 #include "EarFx.h"
+#include "WideDebug.h"   // PAVILLON_WIDE_DEBUG
 
 // Interface "image" : tous les visuels viennent de assets/*.png (BinaryData), dessinés dans un repère de 1672 x 941.
 struct Skin
@@ -101,6 +102,9 @@ private:
     HornArea horn;
     KnobSlider output;
     CheckSwitch wide, autoLink;
+#if PAVILLON_WIDE_DEBUG
+    WideDebugPanel wideDbg;
+#endif
     LampButton charBtn[4], toneBtn[3];
     juce::ComboBox charBox, toneBox;
     using SA = juce::AudioProcessorValueTreeState::SliderAttachment;
