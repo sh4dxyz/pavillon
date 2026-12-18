@@ -23,10 +23,12 @@ struct Params
     float width = 0.85f;       // WIDE : dosage du micro-detune stéréo (0..1)
     float space = 0.6f;       // WIDE : dosage de la petite room (0..1)
     float outputDb = 0.0f;
+    bool  debugCopyOnly = false;   // mesure : sort la copie doublée seule (sans le signal original)
 };
 
 // Compensation de sortie (dB, <= 0) appliquée quand AUTO LINK est actif.
 float autoLinkDb (float amount);
+float amountToGain (float amount);
 
 class Engine
 {
@@ -55,11 +57,15 @@ private:
     juce::SmoothedValue<float> gSmooth, outSmooth, compSmooth;
 
     static constexpr int maxCh = 2;
-    // WIDE = WIDTH (micro-detune stéréo du side, +/- quelques cents) + SPACE (petite room), sur la copie uniquement.
-    OnePole dHp;                       // passe-haut 250 Hz : les basses restent au centre
+    // WIDE (agit uniquement sur la copie doublée, en "overlay" side-only : la somme mono reste intacte)
+    //  A. detune stéréo +/-c cents  B. diffusion (micro-délais asymétriques + allpass L/R)  C. early reflections + room courte
+    OnePole dHp, dHp2;                 // passe-haut 250 Hz (2 pôles) : le bas du spectre reste au centre
     std::vector<float> psBuf; int psPos = 0, psLen = 1, psW = 1;
     float psPhase[2] { 0.0f, 0.37f }, psInc[2] { 0, 0 };
     float shiftTap (int k);
+    static constexpr int nAp = 6;
+    AP1 apA[nAp], apB[nAp];
+    std::vector<float> mdBuf; int mdPos = 0, mdLen = 1, mdA = 1, mdB = 1;     // micro-délais asymétriques
     ShortRoom room;
     OnePole hLp[maxCh];     // adoucit les harmoniques aiguës de la saturation
     OnePole lpLow[maxCh], lpMidLo[maxCh], lpMidHi[maxCh], lpHigh[maxCh];
@@ -70,6 +76,6 @@ private:
     float env = 0, grDb = 0, preEnv = 0, fast = 0, slow = 0, trGain = 1;
     float aEnvA = 0, aEnvR = 0, aFastA = 0, aFastR = 0, aSlowA = 0, aSlowR = 0, aTr = 0;
     CharCfg cur { 0.8f, 0.6f, 0.3f, 0.4f, 10.f, 120.f };
-    float curAct = 0, bw[3] {}, wideMix = 0;
+    float curAct = 0, bw[3] {}, wideMix = 0, wideComp = 1;
 };
 }
