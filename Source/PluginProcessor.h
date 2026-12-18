@@ -29,7 +29,7 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
     pavillon::Engine engine;
-    int editorW = 640, editorH = 420;
+    int editorW = 836, editorH = 470;
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();

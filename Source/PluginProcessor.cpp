@@ -6,7 +6,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PavillonProcessor::createLay
     using namespace juce;
     AudioProcessorValueTreeState::ParameterLayout l;
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "amount", 1 }, "Amount",
-           NormalisableRange<float> (0.f, 1.f, 0.001f), 0.3f));
+           NormalisableRange<float> (0.f, 1.f, 0.001f), 0.5f));
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { "character", 1 }, "Character",
            StringArray { "SOFT", "TONE", "ROUND", "SILK" }, 3));
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { "tone", 1 }, "Tone",
@@ -72,8 +72,8 @@ void PavillonProcessor::setStateInformation (const void* data, int size)
         if (xml->hasTagName (apvts.state.getType()))
         {
             auto s = juce::ValueTree::fromXml (*xml);
-            editorW = juce::jlimit (480, 1600, (int) s.getProperty ("w", 640));
-            editorH = juce::jlimit (315, 1050, (int) s.getProperty ("h", 420));
+            editorW = juce::jlimit (557, 2508, (int) s.getProperty ("w", 836));
+            editorH = juce::jlimit (313, 1411, (int) s.getProperty ("h", 470));
             apvts.replaceState (s);
         }
 }

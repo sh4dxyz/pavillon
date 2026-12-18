@@ -39,15 +39,19 @@ juce_add_plugin(Pavillon
   VST3_AUTO_MANIFEST ${PAVILLON_MANIFEST}
   COPY_PLUGIN_AFTER_BUILD FALSE)
 
+juce_add_binary_data(PavillonAssets SOURCES
+  assets/bg.png assets/horn.png assets/plate_off.png assets/plate_on.png
+  assets/check_off.png assets/check_on.png assets/knob_disc.png assets/ear.png)
+
 target_sources(Pavillon PRIVATE
-  Source/Engine.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+  Source/Engine.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/EarFx.cpp)
 
 target_compile_definitions(Pavillon PUBLIC
   JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0
   JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_REPORT_APP_USAGE=0)
 
 target_link_libraries(Pavillon
-  PRIVATE juce::juce_audio_utils juce::juce_dsp
+  PRIVATE PavillonAssets juce::juce_audio_utils juce::juce_dsp
   PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 
 # Test console (traitement hors ligne, sans interface)
@@ -65,3 +69,10 @@ if(UNIX AND NOT APPLE AND CMAKE_BUILD_TYPE STREQUAL "Release")
       COMMAND ${PAVILLON_STRIP} --strip-unneeded "$<TARGET_FILE:Pavillon_VST3>")
   endif()
 endif()
+
+# Outil de capture d'interface hors-écran (développement)
+juce_add_console_app(PavillonShot PRODUCT_NAME "PavillonShot")
+target_sources(PavillonShot PRIVATE tests/Snapshot.cpp Source/Engine.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/EarFx.cpp)
+target_include_directories(PavillonShot PRIVATE Source)
+target_compile_definitions(PavillonShot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(PavillonShot PRIVATE PavillonAssets juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
