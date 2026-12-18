@@ -117,14 +117,14 @@ void EarFx::paintEar (Graphics& g, Point<float> topLeft, float heat, float t)
             const float hh = jlimit (0.f, 1.f, heat * (0.80f + 0.55f * (n - 0.5f) + 0.10f * pulse));
             // 1) la peau vire au rouge-orangé (les ombres des replis restent plus sombres)
             const float k1 = sstep (0.f, 1.f, hh) * 0.88f;
-            const float tr = std::pow (lum, 1.10f) * 1.62f + 0.04f, tg = std::pow (lum, 1.55f) * 0.66f, tb = std::pow (lum, 2.0f) * 0.34f;
+            const float tr = jmin (1.0f, lum * 1.45f), tg = lum * lum * 0.95f, tb = std::pow (lum, 2.4f) * 0.80f;   // corail : hautes lumières saumon, ombres rouge sombre
             r += (tr - r) * k1; gg += (tg - gg) * k1; b += (tb - b) * k1;
             // 2) émission : la chaleur "éclaire" l'oreille de l'intérieur
             const float em = std::pow (hh, 1.5f) * (0.20f + 0.85f * lum);
-            r += em * 0.55f; gg += em * 0.12f; b += em * 0.03f;
+            r += em * 0.30f; gg += em * 0.09f; b += em * 0.04f;
             // 3) reflet incandescent sur le contour
             const float rim = edge[k] * hh * (0.55f + 0.45f * pulse);
-            r += rim * 0.70f; gg += rim * 0.22f; b += rim * 0.05f;
+            r += rim * 0.40f; gg += rim * 0.14f; b += rim * 0.05f;
             line[x].setARGB ((uint8) (a * 255.f), (uint8) (jlimit (0.f, 1.f, r) * 255.f), (uint8) (jlimit (0.f, 1.f, gg) * 255.f), (uint8) (jlimit (0.f, 1.f, b) * 255.f));
             line[x].premultiply();
         }
@@ -152,10 +152,12 @@ void EarFx::paintSmoke (Graphics& g, Rectangle<float> area, Point<float> earTopL
         for (int y = 0; y < sh; ++y) for (int x = 0; x < sw; ++x)
         {
             float m = 0;
-            for (int k = 0; k < 60; ++k) { const int yy = y + k; if (yy >= sh) break; m = jmax (m, mask[(size_t) (yy * sw + x)] * std::exp (-(float) k / 22.f)); }
+            for (int k = 0; k < 70; ++k) { const int yy = y + k, xx = x - (int) (0.45f * (float) k); if (yy >= sh || xx < 0) break; m = jmax (m, mask[(size_t) (yy * sw + xx)] * std::exp (-(float) k / 26.f)); }
             emit[(size_t) (y * sw + x)] = m;
         }
         boxBlur (emit, sw, sh, 3);
+        std::vector<float> mb = mask; boxBlur (mb, sw, sh, 2);
+        for (size_t k = 0; k < emit.size(); ++k) emit[k] *= jlimit (0.f, 1.f, 1.0f - mb[k] * 1.25f);   // la fumée reste autour de l'oreille, pas dessus
         smokeReady = true;
     }
 
@@ -168,13 +170,14 @@ void EarFx::paintSmoke (Graphics& g, Rectangle<float> area, Point<float> earTopL
         {
             const float u = (float) x / (float) sw;
             // le motif monte (on échantillonne de plus en plus bas), avec une oscillation latérale lente
-            const float wob = 0.35f * std::sin (t * 0.45f + v * 5.0f) + 0.2f * std::sin (t * 0.8f + v * 11.0f);
-            const float nx = u * 3.4f + wob, ny = v * 4.6f + t * 0.55f;
-            const float d = fbm (nx, ny, 4);
-            const float dens = sstep (0.40f, 0.64f, d) * emit[(size_t) (y * sw + x)] * sstep (0.0f, 0.22f, v) * (1.0f - 0.25f * v);
-            const float al = jlimit (0.f, 1.f, dens * 0.70f * strength);
+            // filaments : bruit "ridged" avec déformation de domaine ; le motif monte et se tord lentement
+            const float qx = fbm (u * 2.3f + 3.1f, v * 2.3f - t * 0.12f, 2) - 0.5f, qy = fbm (u * 2.3f + 8.7f, v * 2.3f - t * 0.10f, 2) - 0.5f;
+            const float nx = u * 5.2f + qx * 2.6f + 0.25f * std::sin (t * 0.35f + v * 4.f), ny = v * 6.0f + t * 0.50f + qy * 2.6f;
+            const float rdg = 1.0f - std::abs (2.0f * fbm (nx, ny, 3) - 1.0f);
+            const float dens = sstep (0.87f, 0.98f, rdg) * emit[(size_t) (y * sw + x)] * sstep (0.0f, 0.18f, v) * (1.0f - 0.35f * v);
+            const float al = jlimit (0.f, 1.f, dens * 0.90f * strength);
             const float warm = 0.35f + 0.65f * heat;
-            line[x].setARGB ((uint8) (al * 255.f), (uint8) ((0.52f + 0.30f * warm) * 255.f), (uint8) ((0.44f + 0.12f * warm) * 255.f), (uint8) ((0.40f + 0.02f * warm) * 255.f));
+            line[x].setARGB ((uint8) (al * 255.f), (uint8) ((0.46f + 0.16f * warm) * 255.f), (uint8) ((0.37f + 0.06f * warm) * 255.f), (uint8) ((0.32f + 0.02f * warm) * 255.f));
             line[x].premultiply();
         }
     }

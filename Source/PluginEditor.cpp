@@ -382,9 +382,9 @@ void PavillonEditor::paint (Graphics& g)
 
     // --- oreille qui chauffe + fumée
     g.setOpacity (1.f);
-    const Point<float> earTL (1322.f, 187.f);
+    const Point<float> earTL (1459.f - (float) fx.width() * 0.5f, 378.f - (float) fx.height() * 0.5f);
     fx.paintEar (g, earTL, heat, time);
-    fx.paintSmoke (g, Rectangle<float> (1250.f, 40.f, 400.f, 540.f), earTL, heat, time);
+    fx.paintSmoke (g, Rectangle<float> (1230.f, 30.f, 420.f, 560.f), earTL, heat, time);
 
     // --- textes dynamiques
     g.setColour (kCream);

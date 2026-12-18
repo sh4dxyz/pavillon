@@ -26,7 +26,7 @@ private:
     int glowPadNear = 0, glowPadFar = 0;
 
     // fumée : image basse résolution
-    static constexpr int sw = 112, sh = 150;
+    static constexpr int sw = 168, sh = 224;
     juce::Image smoke;
     std::vector<float> emit;            // d'où part la fumée (silhouette de l'oreille, étirée vers le haut)
     bool smokeReady = false;
