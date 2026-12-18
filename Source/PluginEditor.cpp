@@ -237,12 +237,7 @@ void PavillonEditor::syncButtons()
 void PavillonEditor::resized()
 {
     scale = (float) getWidth() / (float) ui::DW;
-    bgScaled = Image (Image::ARGB, jmax (1, getWidth()), jmax (1, getHeight()), false);
-    {
-        Graphics g (bgScaled);
-        g.setImageResamplingQuality (Graphics::highResamplingQuality);
-        g.drawImage (Skin::get().bg, getLocalBounds().toFloat());
-    }
+    bgScaled = Image();
     horn.setBounds (HornArea::designBounds().transformedBy (AffineTransform::scale (scale)).getSmallestIntegerContainer());
     output.setBounds (KnobSlider::designBounds().transformedBy (AffineTransform::scale (scale)).getSmallestIntegerContainer());
     wide.setBounds (wide.boundsFor (scale)); autoLink.setBounds (autoLink.boundsFor (scale));
@@ -357,7 +352,31 @@ void PavillonEditor::drawMeter (Graphics& g)
 void PavillonEditor::paint (Graphics& g)
 {
     const auto& sk = Skin::get();
-    g.drawImageAt (bgScaled, 0, 0);
+    {
+        // fond rendu a la resolution PHYSIQUE (retina) puis reduit par paliers de 2 : texte et bords nets
+        const float ps = (float) g.getInternalContext().getPhysicalPixelScaleFactor();
+        const int pw = jmax (1, roundToInt (getWidth() * ps)), ph = jmax (1, roundToInt (getHeight() * ps));
+        if (bgScaled.getWidth() != pw || bgScaled.getHeight() != ph)
+        {
+            Image cur = sk.bg;
+            while (cur.getWidth() > pw * 2)
+            {
+                Image half (Image::ARGB, (cur.getWidth() + 1) / 2, (cur.getHeight() + 1) / 2, false);
+                Graphics hg (half);
+                hg.setImageResamplingQuality (Graphics::highResamplingQuality);
+                hg.drawImage (cur, half.getBounds().toFloat());
+                cur = half;
+            }
+            bgScaled = Image (Image::ARGB, pw, ph, false);
+            Graphics bg (bgScaled);
+            bg.setImageResamplingQuality (Graphics::highResamplingQuality);
+            bg.drawImage (cur, bgScaled.getBounds().toFloat());
+        }
+        g.saveState();
+        g.addTransform (AffineTransform::scale (1.0f / ps));
+        g.drawImageAt (bgScaled, 0, 0);
+        g.restoreState();
+    }
     g.setImageResamplingQuality (Graphics::highResamplingQuality);
     g.addTransform (AffineTransform::scale (scale));
 
