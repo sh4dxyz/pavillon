@@ -12,7 +12,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout PavillonProcessor::createLay
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { "tone", 1 }, "Tone",
            StringArray { "LOW", "MID", "HIGH" }, 1));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "wide", 1 }, "Wide", false));
-    l.add (std::make_unique<AudioParameterBool> (ParameterID { "auto", 1 }, "Auto Gain", true));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "autolink", 1 }, "Auto Link", true));
+    // réglages internes de WIDE (indépendants, non affichés dans l'interface pour l'instant)
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "width", 1 }, "Wide Width",
+           NormalisableRange<float> (0.f, 1.f, 0.001f), 0.85f));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "space", 1 }, "Wide Space",
+           NormalisableRange<float> (0.f, 1.f, 0.001f), 0.6f));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "output", 1 }, "Output",
            NormalisableRange<float> (-18.f, 12.f, 0.1f), 0.f, AudioParameterFloatAttributes().withLabel ("dB")));
     return l;
@@ -45,7 +50,9 @@ void PavillonProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::MidiB
     p.character = (int) apvts.getRawParameterValue ("character")->load();
     p.tone      = (int) apvts.getRawParameterValue ("tone")->load();
     p.wide      = apvts.getRawParameterValue ("wide")->load() > 0.5f;
-    p.autoGain  = apvts.getRawParameterValue ("auto")->load() > 0.5f;
+    p.autoLink  = apvts.getRawParameterValue ("autolink")->load() > 0.5f;
+    p.width     = apvts.getRawParameterValue ("width")->load();
+    p.space     = apvts.getRawParameterValue ("space")->load();
     p.outputDb  = apvts.getRawParameterValue ("output")->load();
     for (int c = getTotalNumInputChannels(); c < getTotalNumOutputChannels(); ++c)
         buf.clear (c, 0, buf.getNumSamples());

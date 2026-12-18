@@ -1,6 +1,8 @@
 #pragma once
 #include <juce_dsp/juce_dsp.h>
 #include <atomic>
+#include <vector>
+#include "ShortRoom.h"
 
 // Moteur audio PAVILLON :
 //  entrée -> copie doublée (+WIDE) -> Vari-Mu -> saturation harmonique (LOW/MID/HIGH)
@@ -17,9 +19,14 @@ struct Params
     int   character = Silk;
     int   tone = Mid;
     bool  wide = false;
-    bool  autoGain = true;
+    bool  autoLink = true;    // OUTPUT suit AMOUNT (compensation automatique)
+    float width = 0.85f;       // WIDE : dosage du micro-detune stéréo (0..1)
+    float space = 0.6f;       // WIDE : dosage de la petite room (0..1)
     float outputDb = 0.0f;
 };
+
+// Compensation de sortie (dB, <= 0) appliquée quand AUTO LINK est actif.
+float autoLinkDb (float amount);
 
 class Engine
 {
@@ -48,11 +55,12 @@ private:
     juce::SmoothedValue<float> gSmooth, outSmooth, compSmooth;
 
     static constexpr int maxCh = 2;
-    // WIDE : décorrélateur mid -> side (allpass + micro-délai), le side seul est ajouté => somme mono inchangée
-    static constexpr int nAp = 6;
-    AP1 dAp[nAp];
-    OnePole dHp;
-    std::vector<float> dDelay; int dPos = 0, dLen = 1;
+    // WIDE = WIDTH (micro-detune stéréo du side, +/- quelques cents) + SPACE (petite room), sur la copie uniquement.
+    OnePole dHp;                       // passe-haut 250 Hz : les basses restent au centre
+    std::vector<float> psBuf; int psPos = 0, psLen = 1, psW = 1;
+    float psPhase[2] { 0.0f, 0.37f }, psInc[2] { 0, 0 };
+    float shiftTap (int k);
+    ShortRoom room;
     OnePole hLp[maxCh];     // adoucit les harmoniques aiguës de la saturation
     OnePole lpLow[maxCh], lpMidLo[maxCh], lpMidHi[maxCh], lpHigh[maxCh];
     float dcX[maxCh] {}, dcY[maxCh] {};

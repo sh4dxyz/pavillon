@@ -98,7 +98,7 @@ PavillonEditor::PavillonEditor (PavillonProcessor& p) : AudioProcessorEditor (&p
     amountA = std::make_unique<SA> (proc.apvts, "amount", amount);
     outputA = std::make_unique<SA> (proc.apvts, "output", output);
     wideA   = std::make_unique<BA> (proc.apvts, "wide", wide);
-    autoA   = std::make_unique<BA> (proc.apvts, "auto", autoGain);
+    autoA   = std::make_unique<BA> (proc.apvts, "autolink", autoGain);
     charA   = std::make_unique<CA> (proc.apvts, "character", charBox);
     toneA   = std::make_unique<CA> (proc.apvts, "tone", toneBox);
     charBox.onChange = toneBox.onChange = [this] { syncButtons(); repaint(); };
@@ -131,6 +131,18 @@ void PavillonEditor::timerCallback()
     smooth (meterSat, proc.engine.meterSat.load() * (float) amount.getValue() * 3.0f, 0.10f);
     smooth (meterGR, proc.engine.meterGR.load(), 0.12f);
     hornPulse = juce::jmax (hornPulse * 0.9f, meterLevel);
+
+    // AUTO LINK : le bouton OUTPUT affiche (et suit) la compensation appliquée ; sinon il retrouve sa valeur manuelle
+    const bool link = autoGain.getToggleState();
+    if (link)
+        output.setValue (pavillon::autoLinkDb ((float) amount.getValue()), juce::dontSendNotification);
+    else if (! output.isMouseButtonDown())
+    {
+        const double manual = (double) proc.apvts.getRawParameterValue ("output")->load();
+        if (std::abs (output.getValue() - manual) > 0.001) output.setValue (manual, juce::dontSendNotification);
+    }
+    output.setEnabled (! link);
+    output.setAlpha (link ? 0.75f : 1.0f);
     repaint();
 }
 
@@ -143,7 +155,7 @@ void PavillonEditor::resized()
     amount.setBounds (R (24, 70, 592, 190));
     output.setBounds (R (562, 280, 54, 54));
     wide.setBounds (R (24, 280, 80, 28));
-    autoGain.setBounds (R (110, 280, 80, 28));
+    autoGain.setBounds (R (110, 280, 100, 28));
     for (int i = 0; i < 4; ++i) charBtn[i].setBounds (R (24.f + i * 52.f, 334, 48, 26));
     for (int i = 0; i < 3; ++i) toneBtn[i].setBounds (R (24.f + i * 64.f, 366, 60, 24));
 }
@@ -273,7 +285,7 @@ void PavillonEditor::paint (Graphics& g)
 
     g.setColour (pal::dim);
     g.setFont (juce::Font (juce::FontOptions (S (10.f))));
-    g.drawText ("OUTPUT", I (554), I (336), I (70), I (14), juce::Justification::centred);
+    g.drawText ((autoGain.getToggleState() ? "AUTO " : "OUT ") + juce::String (output.getValue(), 1) + " dB", I (544), I (336), I (90), I (14), juce::Justification::centred);
     g.drawText ("CHARACTER", I (24), I (318), I (190), I (13), juce::Justification::left);
     g.drawText ("TONE", I (24 + 3 * 64 + 6), I (370), I (50), I (13), juce::Justification::left);
 

@@ -17,6 +17,22 @@ static inline float softClip (float x, float t0)
 // courbe du potentiomètre : progression douce, grande finesse au milieu, plafond réduit (~ +6 dB)
 float amountToGain (float a) { return 1.05f * std::pow (juce::jlimit (0.f, 1.f, a), 1.8f); }
 
+// Compensation non linéaire (mesurée sur bruit large bande : le traitement monte de ~+11 dB à fond) :
+// courbe en puissance 1,7, légèrement sous-compensée au maximum pour garder l'intérêt du traitement.
+float autoLinkDb (float a) { return -11.2f * std::pow (juce::jlimit (0.f, 1.f, a), 1.7f); }
+
+// Affinage interne (non affiché) : chaque caractère gagne un peu différemment en loudness (mesuré sur bruit),
+// on corrige l'écart pour que AUTO LINK garde un volume perçu stable quel que soit le caractère.
+static float charTrimDb (int ch, float a)
+{
+    static const float soft[11] = { 0, 0.2f, 0.4f, 0.6f, 0.6f, 0.5f, 0.4f, 0.1f, -0.2f, -0.4f, -0.6f };
+    static const float rnd[11]  = { 0, 1.0f, 1.9f, 2.5f, 2.7f, 2.6f, 2.5f, 2.2f, 1.9f, 1.7f, 1.4f };
+    static const float silk[11] = { 0, 0.5f, 1.0f, 1.5f, 1.6f, 1.5f, 1.3f, 1.1f, 0.8f, 0.5f, 0.3f };
+    const float* t = ch == Round ? rnd : ch == Silk ? silk : soft;
+    const float x = juce::jlimit (0.f, 1.f, a) * 10.0f; const int i = juce::jmin (9, (int) x);
+    return t[i] + (t[i + 1] - t[i]) * (x - (float) i);
+}
+
 Engine::CharCfg Engine::configFor (int c)
 {
     //                k     sat   tone  round  atk  rel
@@ -36,15 +52,10 @@ void Engine::prepare (double sampleRate, int maxBlock)
     latency = (int) std::round (oversampler.getLatencyInSamples());
     mixBuf.setSize (3, maxBlock);
 
-    const float fc[nAp] = { 180.f, 420.f, 900.f, 1900.f, 4200.f, 9000.f };
-    for (int i = 0; i < nAp; ++i)
-    {
-        const float t = std::tan (juce::MathConstants<float>::pi * juce::jmin (fc[i], 0.45f * (float) sr) / (float) sr);
-        dAp[i].a = (1.0f - t) / (1.0f + t);
-    }
-    dHp.a = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 250.0f / (float) sr);   // basses restent au centre
-    dLen = juce::jmax (1, (int) (0.007 * sr));
-    dDelay.assign ((size_t) dLen + 1, 0.0f); dPos = 0;
+    dHp.a = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 250.0f / (float) sr);
+    psW = juce::jmax (16, (int) (0.050 * sr));                      // fenêtre de 50 ms (2 têtes, fondu sin²/cos²)
+    psLen = 2 * psW + 16; psBuf.assign ((size_t) psLen, 0.0f); psPos = 0;
+    room.prepare (sr);
 
     auto op = [this] (float fc_) { return 1.0f - std::exp (-juce::MathConstants<float>::twoPi * fc_ / (float) osr); };
     for (int c = 0; c < maxCh; ++c)
@@ -65,12 +76,31 @@ void Engine::prepare (double sampleRate, int maxBlock)
 void Engine::reset()
 {
     oversampler.reset();
-    for (auto& a : dAp) a.z = 0;
-    dHp.z = 0; std::fill (dDelay.begin(), dDelay.end(), 0.0f); dPos = 0;
+    dHp.z = 0; std::fill (psBuf.begin(), psBuf.end(), 0.0f); psPos = 0; room.reset();
     for (int c = 0; c < maxCh; ++c)
     { lpLow[c].z = lpMidLo[c].z = lpMidHi[c].z = lpHigh[c].z = hLp[c].z = 0; dcX[c] = dcY[c] = 0; }
     env = grDb = fast = slow = 0; trGain = 1; wideMix = 0;
     cur = configFor (Silk); curAct = 0;
+}
+
+// tête de pitch shifter : deux lectures (en quinconce) d'une ligne à retard dont le retard dérive => rapport de hauteur
+float Engine::shiftTap (int k)
+{
+    auto read = [this] (float d)
+    {
+        const float pos = (float) psPos - d;
+        const int i1 = ((int) std::floor (pos) % psLen + psLen) % psLen;
+        const float f = pos - std::floor (pos);
+        const float ym1 = psBuf[(size_t) ((i1 - 1 + psLen) % psLen)], y0 = psBuf[(size_t) i1],
+                    y1 = psBuf[(size_t) ((i1 + 1) % psLen)], y2 = psBuf[(size_t) ((i1 + 2) % psLen)];
+        const float c1 = 0.5f * (y1 - ym1), c2 = ym1 - 2.5f * y0 + 2.0f * y1 - 0.5f * y2, c3 = 0.5f * (y2 - ym1) + 1.5f * (y0 - y1);
+        return ((c3 * f + c2) * f + c1) * f + y0;
+    };
+    float p = psPhase[k]; const float p2 = p + 0.5f - std::floor (p + 0.5f);
+    const float w1 = std::sin (juce::MathConstants<float>::pi * p), w2 = std::sin (juce::MathConstants<float>::pi * p2);
+    const float out = w1 * w1 * read (p * (float) psW + 2.0f) + w2 * w2 * read (p2 * (float) psW + 2.0f);
+    p += psInc[k]; psPhase[k] = p - std::floor (p);
+    return out;
 }
 
 void Engine::process (juce::AudioBuffer<float>& buffer, const Params& p)
@@ -84,7 +114,12 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const Params& p)
     const float a = juce::jlimit (0.f, 1.f, p.amount);
     const float gT = amountToGain (a);
     gSmooth.setTargetValue (gT);
-    outSmooth.setTargetValue (juce::Decibels::decibelsToGain (p.outputDb) * (p.autoGain ? 1.0f / (1.0f + 0.35f * gT) : 1.0f));
+    const float kw = 2.2f * p.width * p.width + 0.6f * p.width;          // WIDTH : niveau de side détuné
+    const float cents = 2.5f + 7.5f * p.width;                          // +/- 2,5 .. 10 cents
+    const float spaceG = 1.8f * p.space;
+    const float rUp = std::pow (2.0f, cents / 1200.0f), rDn = std::pow (2.0f, -cents / 1200.0f);
+    psInc[0] = (1.0f - rUp) / (float) psW; psInc[1] = (1.0f - rDn) / (float) psW;
+    outSmooth.setTargetValue (juce::Decibels::decibelsToGain (p.autoLink ? autoLinkDb (a) + charTrimDb (p.character, a) : p.outputDb));
     const float actT = juce::jmin (1.0f, a * 3.0f);
     const float wideT = (p.wide && nch > 1) ? 1.0f : 0.0f;
 
@@ -126,15 +161,14 @@ void Engine::process (juce::AudioBuffer<float>& buffer, const Params& p)
             float cl = l, cr = r;
             if (nch > 1)
             {
-                // décorrélateur : mid filtré passe-haut -> allpass -> micro-délai ; ajouté au side uniquement
                 const float M = 0.5f * (l + r), S = 0.5f * (l - r);
-                float d = M - dHp.lp (M);
-                for (auto& ap : dAp) d = ap.tick (d);
-                const float delayed = dDelay[(size_t) dPos]; dDelay[(size_t) dPos] = d;
-                if (++dPos >= dLen) dPos = 0;
-                d = delayed + 0.12f * (std::tanh (2.0f * delayed) * 0.5f - 0.5f * delayed * 0.0f - 0.5f * delayed);   // léger enrichissement
-                const float Sw = 1.5f * S + 1.7f * d;
-                cl = lerpf (l, M + Sw, wm); cr = lerpf (r, M - Sw, wm);     // somme mono L+R = 2M dans tous les cas
+                const float Mh = M - dHp.lp (M);                                // médiums/aigus du mid (basses exclues)
+                psBuf[(size_t) psPos] = Mh; psPos = (psPos + 1) % psLen;
+                const float det = 0.5f * (shiftTap (0) - shiftTap (1));         // +c / -c : désaccordage opposé
+                const float Sw = S + kw * det;                                  // le detune ne touche QUE le side
+                float rl, rr; room.process (Mh, rl, rr);
+                const float Lc = M + Sw + spaceG * rl, Rc = M - Sw + spaceG * rr;
+                cl = lerpf (l, Lc, wm); cr = lerpf (r, Rc, wm);
             }
             mL[i] = l + g[i] * cl;
             if (nch > 1) mR[i] = r + g[i] * cr;
