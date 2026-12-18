@@ -58,7 +58,12 @@ PavillonEditor::PavillonEditor (PavillonProcessor& p) : AudioProcessorEditor (&p
     look.setColour (juce::ToggleButton::tickColourId, pal::copper);
     look.setColour (juce::ToggleButton::tickDisabledColourId, pal::dim);
     look.setColour (juce::TooltipWindow::backgroundColourId, juce::Colour (0xff2b221a));
-    for (auto* s : { &amount, &output })
+    amount.setSliderStyle (juce::Slider::LinearHorizontal);
+    amount.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    amount.setPopupDisplayEnabled (true, true, this);
+    amount.setMouseCursor (juce::MouseCursor::LeftRightResizeCursor);
+    addAndMakeVisible (amount);
+    for (auto* s : { &output })
     {
         s->setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
         s->setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
@@ -66,7 +71,6 @@ PavillonEditor::PavillonEditor (PavillonProcessor& p) : AudioProcessorEditor (&p
         s->setPopupDisplayEnabled (true, true, this);
         addAndMakeVisible (*s);
     }
-    amount.setTextValueSuffix ("");
     amount.textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v * 100)) + " %"; };
     output.setTextValueSuffix (" dB");
     amount.setDoubleClickReturnValue (true, 0.3);
@@ -136,59 +140,78 @@ void PavillonEditor::resized()
     auto S = [this] (float v) { return juce::roundToInt (v * scale); };
     auto R = [&] (float x, float y, float w, float h) { return juce::Rectangle<int> (S (x), S (y), S (w), S (h)); };
 
-    amount.setBounds (R (372, 78, 190, 190));
-    output.setBounds (R (580, 214, 46, 46));
-    wide.setBounds (R (386, 282, 80, 28));
-    autoGain.setBounds (R (472, 282, 80, 28));
-    for (int i = 0; i < 4; ++i) charBtn[i].setBounds (R (372.f + i * 48.f, 330, 44, 26));
-    for (int i = 0; i < 3; ++i) toneBtn[i].setBounds (R (372.f + i * 64.f, 362, 60, 24));
-
+    amount.setBounds (R (24, 70, 592, 190));
+    output.setBounds (R (562, 280, 54, 54));
+    wide.setBounds (R (24, 280, 80, 28));
+    autoGain.setBounds (R (110, 280, 80, 28));
+    for (int i = 0; i < 4; ++i) charBtn[i].setBounds (R (24.f + i * 52.f, 334, 48, 26));
+    for (int i = 0; i < 3; ++i) toneBtn[i].setBounds (R (24.f + i * 64.f, 366, 60, 24));
 }
 
 void PavillonEditor::drawHorn (Graphics& g, Rectangle<float> a)
 {
-    // pavillon : col étroit à gauche, évasement exponentiel vers la droite
+    // Le cône EST le curseur AMOUNT : sa longueur et son ouverture suivent le dosage ; la bouche est la poignée.
+    const float amt = (float) amount.getValue();                  // 0..1 (valeur réelle du paramètre)
     const float cy = a.getCentreY();
+    const float len = a.getWidth() * (0.04f + 0.96f * amt);       // gorge -> bouche (suit le curseur)
+    const float maxHalf = a.getHeight() * 0.5f;
+    const float bellHalf = maxHalf * (0.16f + 0.84f * amt);       // ouverture de la bouche
+    auto half = [&] (float t) { return 0.05f * maxHalf + (bellHalf - 0.05f * maxHalf) * (std::exp (3.0f * t) - 1.0f) / (std::exp (3.0f) - 1.0f); };
+
+    // rail : gabarit du cône à pleine ouverture (cible visuelle)
+    {
+        juce::Path guide;
+        for (int i = 0; i <= 40; ++i) { const float t = i / 40.0f; const float h = 0.05f * maxHalf + 0.95f * maxHalf * (std::exp (3.f * t) - 1.f) / (std::exp (3.f) - 1.f);
+            const float x = a.getX() + t * a.getWidth(); if (i == 0) guide.startNewSubPath (x, cy - h); else guide.lineTo (x, cy - h); }
+        for (int i = 40; i >= 0; --i) { const float t = i / 40.0f; const float h = 0.05f * maxHalf + 0.95f * maxHalf * (std::exp (3.f * t) - 1.f) / (std::exp (3.f) - 1.f);
+            guide.lineTo (a.getX() + t * a.getWidth(), cy + h); }
+        guide.closeSubPath();
+        g.setColour (pal::dim.withAlpha (0.28f));
+        g.strokePath (guide, juce::PathStrokeType (1.0f * scale, juce::PathStrokeType::curved), {});
+        const float dash[] = { 3.f * scale, 4.f * scale };
+        juce::Path d; juce::PathStrokeType (1.0f * scale).createDashedStroke (d, guide, dash, 2);
+        g.setColour (pal::dim.withAlpha (0.45f)); g.fillPath (d);
+    }
+
     juce::Path horn;
-    const int steps = 40;
-    auto half = [&] (float t) { return a.getHeight() * 0.5f * (0.07f + 0.93f * (std::exp (3.0f * t) - 1.0f) / (std::exp (3.0f) - 1.0f)); };
+    const int steps = 48;
     for (int i = 0; i <= steps; ++i)
-    { const float t = (float) i / steps; const float x = a.getX() + t * a.getWidth();
+    { const float t = (float) i / steps; const float x = a.getX() + t * len;
       if (i == 0) horn.startNewSubPath (x, cy - half (t)); else horn.lineTo (x, cy - half (t)); }
     for (int i = steps; i >= 0; --i)
-    { const float t = (float) i / steps; horn.lineTo (a.getX() + t * a.getWidth(), cy + half (t)); }
+    { const float t = (float) i / steps; horn.lineTo (a.getX() + t * len, cy + half (t)); }
     horn.closeSubPath();
 
     const auto heat = juce::jlimit (0.f, 1.f, meterSat);
-    g.setGradientFill (juce::ColourGradient (pal::brassDk.darker (0.5f), a.getX(), cy - a.getHeight() * 0.5f,
-                       pal::brass.interpolatedWith (pal::hot, heat * 0.7f), a.getRight(), cy, false));
+    g.setGradientFill (juce::ColourGradient (pal::brassDk.darker (0.5f), a.getX(), cy - maxHalf,
+                       pal::brass.interpolatedWith (pal::hot, heat * 0.7f), a.getX() + len, cy, false));
     g.fillPath (horn);
     g.setColour (pal::cream.withAlpha (0.35f));
     g.strokePath (horn, juce::PathStrokeType (1.6f * scale));
 
-    // anneaux de la trompette
+    // anneaux
     for (int i = 1; i < 5; ++i)
     {
-        const float t = i / 5.0f * 0.9f;
-        const float x = a.getX() + t * a.getWidth();
+        const float t = i / 5.0f * 0.9f, x = a.getX() + t * len;
         g.setColour (juce::Colours::black.withAlpha (0.25f));
         g.drawLine (x, cy - half (t), x, cy + half (t), 1.2f * scale);
     }
-    // ouverture (bouche)
-    const float mx = a.getRight(), mh = half (1.0f);
-    g.setColour (pal::cream.withAlpha (0.55f));
-    g.drawEllipse (mx - 8.f * scale, cy - mh, 16.f * scale, mh * 2.f, 2.f * scale);
+    // bouche = poignée de glissement
+    const float mx = a.getX() + len, mh = half (1.0f);
+    const bool active = amount.isMouseOverOrDragging();
+    g.setColour (pal::cream.withAlpha (active ? 0.95f : 0.6f));
+    g.drawEllipse (mx - 7.f * scale, cy - mh, 14.f * scale, mh * 2.f, (active ? 3.f : 2.f) * scale);
 
-    // ondes sonores : intensité = niveau, couleur = saturation
+    // ondes sonores : intensité = niveau de sortie, couleur = saturation
     const auto wave = pal::cream.interpolatedWith (pal::hot, heat);
     for (int i = 0; i < 4; ++i)
     {
         const float f = (float) i / 4.0f;
         const float amp = juce::jlimit (0.f, 1.f, hornPulse * 1.6f - f * 0.35f);
         g.setColour (wave.withAlpha (0.65f * amp));
-        const float rr = (22.f + 28.f * i) * scale;
+        const float rr = (22.f + 28.f * i) * scale * (0.5f + 0.5f * amt);
         juce::Path arc;
-        arc.addCentredArc (mx + 6.f * scale, cy, rr, rr * 1.35f, 0, juce::degreesToRadians (35.f), juce::degreesToRadians (145.f), true);
+        arc.addCentredArc (mx + 8.f * scale, cy, rr, rr * (0.6f + 0.9f * amt), 0, juce::degreesToRadians (35.f), juce::degreesToRadians (145.f), true);
         g.strokePath (arc, juce::PathStrokeType (2.4f * scale));
     }
 }
@@ -230,31 +253,34 @@ void PavillonEditor::paint (Graphics& g)
     g.drawRect (getLocalBounds(), juce::jmax (1, juce::roundToInt (2 * scale)));
 
     auto S = [this] (float v) { return v * scale; };
-    drawHorn (g, { S (24), S (70), S (330), S (230) });
+    auto I = [this] (float v) { return juce::roundToInt (v * scale); };
+    drawHorn (g, { S (24), S (70), S (592), S (190) });
 
     g.setColour (pal::cream);
     g.setFont (juce::Font (juce::FontOptions (S (30.f), juce::Font::bold)));
-    g.drawText ("PAVILLON", juce::roundToInt (S (24)), juce::roundToInt (S (14)), juce::roundToInt (S (300)), juce::roundToInt (S (36)), juce::Justification::left);
+    g.drawText ("PAVILLON", I (24), I (14), I (300), I (36), juce::Justification::left);
     g.setColour (pal::dim);
     g.setFont (juce::Font (juce::FontOptions (S (11.f))));
-    g.drawText ("natural amplifier", juce::roundToInt (S (26)), juce::roundToInt (S (46)), juce::roundToInt (S (200)), juce::roundToInt (S (16)), juce::Justification::left);
+    g.drawText ("natural amplifier", I (26), I (46), I (200), I (16), juce::Justification::left);
 
-    // étiquettes
+    // AMOUNT : étiquette + valeur
     g.setColour (pal::cream);
     g.setFont (juce::Font (juce::FontOptions (S (12.f), juce::Font::bold)));
-    g.drawText ("DOUBLE", juce::roundToInt (S (372)), juce::roundToInt (S (58)), juce::roundToInt (S (190)), juce::roundToInt (S (18)), juce::Justification::centred);
+    g.drawText ("AMOUNT  " + juce::String (juce::roundToInt ((float) amount.getValue() * 100)) + " %", I (400), I (30), I (216), I (18), juce::Justification::right);
+    g.setColour (pal::dim);
+    g.setFont (juce::Font (juce::FontOptions (S (9.5f))));
+    g.drawText ("glisser le cone / double-clic = reset", I (360), I (46), I (256), I (14), juce::Justification::right);
+
     g.setColour (pal::dim);
     g.setFont (juce::Font (juce::FontOptions (S (10.f))));
-    g.drawText ("OUTPUT", juce::roundToInt (S (570)), juce::roundToInt (S (262)), juce::roundToInt (S (66)), juce::roundToInt (S (14)), juce::Justification::centred);
-    g.drawText ("CHARACTER", juce::roundToInt (S (372)), juce::roundToInt (S (316)), juce::roundToInt (S (190)), juce::roundToInt (S (13)), juce::Justification::left);
-    g.drawText ("TONE", juce::roundToInt (S (570)), juce::roundToInt (S (368)), juce::roundToInt (S (50)), juce::roundToInt (S (13)), juce::Justification::left);
+    g.drawText ("OUTPUT", I (554), I (336), I (70), I (14), juce::Justification::centred);
+    g.drawText ("CHARACTER", I (24), I (318), I (190), I (13), juce::Justification::left);
+    g.drawText ("TONE", I (24 + 3 * 64 + 6), I (370), I (50), I (13), juce::Justification::left);
 
-    drawMeter (g, { S (24), S (330), S (310), S (14) });
-    g.setColour (pal::dim);
-    g.drawText ("OUT dB", juce::roundToInt (S (24)), juce::roundToInt (S (312)), juce::roundToInt (S (80)), juce::roundToInt (S (14)), juce::Justification::left);
+    drawMeter (g, { S (260), S (350), S (270), S (14) });
+    g.drawText ("OUT dB", I (260), I (332), I (80), I (14), juce::Justification::left);
 
-    // copyright
     g.setColour (pal::dim.withAlpha (0.8f));
     g.setFont (juce::Font (juce::FontOptions (S (9.f))));
-    g.drawText (juce::String (juce::CharPointer_UTF8 ("\xc2\xa9 Big Mah")), 0, getHeight() - juce::roundToInt (S (16)), getWidth(), juce::roundToInt (S (12)), juce::Justification::centred);
+    g.drawText (juce::String (juce::CharPointer_UTF8 ("\xc2\xa9 Big Mah")), 0, getHeight() - I (16), getWidth(), I (12), juce::Justification::centred);
 }

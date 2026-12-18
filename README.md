@@ -1,9 +1,9 @@
 # PAVILLON — natural amplifier (VST3)
 © Big Mah
 
-Amplificateur de densité : signal doublé dosé par un potentiomètre → Vari-Mu progressif (seuil −6 dBFS) →
+Amplificateur de densité : signal doublé (AMOUNT, courbe douce, ~+6 dB max) → Vari-Mu à genou doux (seuil −9 dBFS interne) →
 saturation harmonique (SOFT / TONE LOW-MID-HIGH / ROUND / SILK) → soft clipper → hard clipper → sortie (auto-gain + Output).
-WIDE : déphasage dépendant de la fréquence (allpass) sur la copie uniquement.
+WIDE : décorrélateur mid→side (allpass + micro-délai, basses au centre) ajouté sur la copie uniquement : la somme mono reste identique. L'AMOUNT se règle en glissant le cône.
 
 ## Build (Linux x86_64)
     scripts/build-linux.sh        # cmake + ninja, JUCE 8.0.8 téléchargé (ou PAVILLON_JUCE_DIR)

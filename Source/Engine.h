@@ -39,23 +39,28 @@ private:
     struct AP1 { float a = 0, z = 0; float tick (float x) { float y = a * x + z; z = x - a * y; return y; } };
     struct OnePole { float a = 0, z = 0; float lp (float x) { z += a * (x - z); return z; } };
 
-    double sr = 44100.0, osr = 88200.0;
+    double sr = 44100.0, osr = 176400.0;   // étages non linéaires en 4x
     int latency = 0;
-    juce::dsp::Oversampling<float> oversampler { 2, 1,
+    juce::dsp::Oversampling<float> oversampler { 2, 2,
         juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, true };
 
     juce::AudioBuffer<float> mixBuf;
     juce::SmoothedValue<float> gSmooth, outSmooth, compSmooth;
 
     static constexpr int maxCh = 2;
-    AP1 apL[2][4];      // chaînes déphasage WIDE (par canal)
+    // WIDE : décorrélateur mid -> side (allpass + micro-délai), le side seul est ajouté => somme mono inchangée
+    static constexpr int nAp = 6;
+    AP1 dAp[nAp];
+    OnePole dHp;
+    std::vector<float> dDelay; int dPos = 0, dLen = 1;
+    OnePole hLp[maxCh];     // adoucit les harmoniques aiguës de la saturation
     OnePole lpLow[maxCh], lpMidLo[maxCh], lpMidHi[maxCh], lpHigh[maxCh];
     float dcX[maxCh] {}, dcY[maxCh] {};
     float dcR = 0.999f;
 
     // état dynamique (liés stéréo)
     float env = 0, grDb = 0, preEnv = 0, fast = 0, slow = 0, trGain = 1;
-    float aEnvA = 0, aEnvR = 0, aFast = 0, aSlow = 0, aTr = 0;
+    float aEnvA = 0, aEnvR = 0, aFastA = 0, aFastR = 0, aSlowA = 0, aSlowR = 0, aTr = 0;
     CharCfg cur { 0.8f, 0.6f, 0.3f, 0.4f, 10.f, 120.f };
     float curAct = 0, bw[3] {}, wideMix = 0;
 };

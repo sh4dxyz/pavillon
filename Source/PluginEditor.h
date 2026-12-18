@@ -25,7 +25,9 @@ private:
 
     PavillonProcessor& proc;
     PavillonLook look;
-    juce::Slider amount, output;
+    struct HornSlider : juce::Slider { void paint (juce::Graphics&) override {} };   // zone de saisie invisible : le cône
+    HornSlider amount;
+    juce::Slider output;
     juce::ToggleButton wide { "WIDE" }, autoGain { "AUTO" };
     juce::TextButton charBtn[4], toneBtn[3];
     juce::ComboBox charBox, toneBox;
