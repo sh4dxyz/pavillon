@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <vector>
+#include <array>
 
 // Oreille "qui chauffe" : peau normale -> rouge/orange incandescent, halo, reflet de bord et fumée légère.
 // Calculé en temps réel par un petit "shader" CPU (par pixel) à partir de l'image fournie (assets/ear.png).
@@ -21,7 +22,8 @@ private:
 
     int w = 0, h = 0;
     std::vector<float> R, G, B, A, edge;
-    juce::Image frame;                  // image recalculée à chaque rafraîchissement
+    static constexpr int nFrames = 4, dispW = 263, dispH = 390;
+    std::array<juce::Image, 4> frames;   // images de la planche (froid -> chaud)
     juce::Image glowNear, glowFar;      // masques flous (SingleChannel) pour le halo
     int glowPadNear = 0, glowPadFar = 0;
 

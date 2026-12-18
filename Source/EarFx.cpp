@@ -42,9 +42,13 @@ static void boxBlur (std::vector<float>& a, int W, int H, int r)
     }
 }
 
-void EarFx::prepare (const Image& earImage)
+void EarFx::prepare (const Image& sheet)
 {
-    w = earImage.getWidth(); h = earImage.getHeight();
+    // planche de 4 images (froid -> chaud) cote a cote ; w x h = taille d'affichage en unites "design"
+    const int fw = sheet.getWidth() / nFrames, fh = sheet.getHeight();
+    for (int i = 0; i < nFrames; ++i) frames[(size_t) i] = sheet.getClippedImage ({ i * fw, 0, fw, fh }).createCopy();
+    const Image earImage = frames[nFrames - 1].rescaled (dispW, dispH, Graphics::highResamplingQuality);
+    w = dispW; h = dispH;
     const size_t n = (size_t) (w * h);
     R.assign (n, 0); G.assign (n, 0); B.assign (n, 0); A.assign (n, 0); edge.assign (n, 0);
     for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x)
@@ -56,7 +60,6 @@ void EarFx::prepare (const Image& earImage)
     std::vector<float> bl = A; boxBlur (bl, w, h, 6);
     for (size_t k = 0; k < n; ++k) edge[k] = jlimit (0.f, 1.f, (1.0f - bl[k]) * 2.2f) * A[k];
 
-    frame = Image (Image::ARGB, w, h, true);
 
     auto makeGlow = [&] (int pad, int radius, Image& out)
     {
@@ -90,47 +93,16 @@ void EarFx::paintEar (Graphics& g, Point<float> topLeft, float heat, float t)
         g.drawImageAt (glowNear, (int) topLeft.x - glowPadNear, (int) topLeft.y - glowPadNear, true);
     }
 
-    // petit champ de bruit basse résolution : zones plus chaudes qui bougent lentement
-    constexpr int gw = 22, gh = 30;
-    float field[gw * gh];
-    for (int j = 0; j < gh; ++j) for (int i = 0; i < gw; ++i)
-        field[j * gw + i] = fbm ((float) i * 0.22f + t * 0.05f, (float) j * 0.22f - t * 0.11f, 3);
-
-    Image::BitmapData bd (frame, Image::BitmapData::writeOnly);
-    for (int y = 0; y < h; ++y)
-    {
-        const float fy = (float) y / (float) (h - 1) * (float) (gh - 1);
-        const int j0 = jmin (gh - 2, (int) fy); const float ty = fy - (float) j0;
-        auto* line = (PixelARGB*) bd.getLinePointer (y);
-        for (int x = 0; x < w; ++x)
-        {
-            const size_t k = (size_t) (y * w + x);
-            const float a = A[k];
-            if (a <= 0.003f) { line[x].setARGB (0, 0, 0, 0); continue; }
-            const float fx = (float) x / (float) (w - 1) * (float) (gw - 1);
-            const int i0 = jmin (gw - 2, (int) fx); const float tx = fx - (float) i0;
-            const float n = (field[j0 * gw + i0] * (1 - tx) + field[j0 * gw + i0 + 1] * tx) * (1 - ty)
-                          + (field[(j0 + 1) * gw + i0] * (1 - tx) + field[(j0 + 1) * gw + i0 + 1] * tx) * ty;
-
-            float r = R[k], gg = G[k], b = B[k];
-            const float lum = 0.30f * r + 0.59f * gg + 0.11f * b;
-            const float hh = jlimit (0.f, 1.f, heat * (0.80f + 0.55f * (n - 0.5f) + 0.10f * pulse));
-            // 1) la peau vire au rouge-orangé (les ombres des replis restent plus sombres)
-            const float k1 = sstep (0.f, 1.f, hh) * 0.88f;
-            const float tr = jmin (1.0f, lum * 1.45f), tg = lum * lum * 0.95f, tb = std::pow (lum, 2.4f) * 0.80f;   // corail : hautes lumières saumon, ombres rouge sombre
-            r += (tr - r) * k1; gg += (tg - gg) * k1; b += (tb - b) * k1;
-            // 2) émission : la chaleur "éclaire" l'oreille de l'intérieur
-            const float em = std::pow (hh, 1.5f) * (0.20f + 0.85f * lum);
-            r += em * 0.30f; gg += em * 0.09f; b += em * 0.04f;
-            // 3) reflet incandescent sur le contour
-            const float rim = edge[k] * hh * (0.55f + 0.45f * pulse);
-            r += rim * 0.40f; gg += rim * 0.14f; b += rim * 0.05f;
-            line[x].setARGB ((uint8) (a * 255.f), (uint8) (jlimit (0.f, 1.f, r) * 255.f), (uint8) (jlimit (0.f, 1.f, gg) * 255.f), (uint8) (jlimit (0.f, 1.f, b) * 255.f));
-            line[x].premultiply();
-        }
-    }
+    // la chaleur choisit deux images voisines de la planche, fondues l'une dans l'autre
+    const float pos = heat * (float) (nFrames - 1);
+    const int i0 = jmin (nFrames - 2, (int) pos);
+    const float t1 = pos - (float) i0;
+    const Rectangle<float> dest (topLeft.x, topLeft.y, (float) w, (float) h);
+    g.setImageResamplingQuality (Graphics::highResamplingQuality);
     g.setOpacity (1.0f);
-    g.drawImageAt (frame, (int) topLeft.x, (int) topLeft.y);
+    g.drawImage (frames[(size_t) i0], dest);
+    if (t1 > 0.004f) { g.setOpacity (t1); g.drawImage (frames[(size_t) i0 + 1], dest); }
+    g.setOpacity (1.0f);
 }
 
 void EarFx::paintSmoke (Graphics& g, Rectangle<float> area, Point<float> earTopLeft, float heat, float t)

@@ -41,7 +41,7 @@ juce_add_plugin(Pavillon
 
 juce_add_binary_data(PavillonAssets SOURCES
   assets/bg.png assets/horn.png assets/plate_off.png assets/plate_on.png
-  assets/check_off.png assets/check_on.png assets/knob_disc.png assets/ear.png)
+  assets/check_off.png assets/check_on.png assets/knob_disc.png assets/ear_sheet.png)
 
 target_sources(Pavillon PRIVATE
   Source/Engine.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/EarFx.cpp)

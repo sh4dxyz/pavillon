@@ -26,7 +26,7 @@ const Skin& Skin::get()
         k.chkOff   = loadPng (BinaryData::check_off_png, BinaryData::check_off_pngSize);
         k.chkOn    = loadPng (BinaryData::check_on_png, BinaryData::check_on_pngSize);
         k.disc     = loadPng (BinaryData::knob_disc_png, BinaryData::knob_disc_pngSize);
-        k.ear      = loadPng (BinaryData::ear_png, BinaryData::ear_pngSize);
+        k.ear      = loadPng (BinaryData::ear_sheet_png, BinaryData::ear_sheet_pngSize);
         return k;
     }();
     return s;
